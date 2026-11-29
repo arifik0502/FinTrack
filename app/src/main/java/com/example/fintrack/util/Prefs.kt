@@ -2,7 +2,6 @@ package com.example.fintrack.util
 
 import android.content.Context
 import android.util.Base64
-import com.example.fintrack.BuildConfig
 import com.example.fintrack.parser.Parsers
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -16,24 +15,17 @@ class Prefs(c: Context) {
     var threshold: Float get() = p.getFloat("thr", 0.75f); set(v) = p.edit().putFloat("thr", v).apply()
     var warnPct: Int get() = p.getInt("warn", 80); set(v) = p.edit().putInt("warn", v).apply()
 
-    // --- AI: key and proxy token are encrypted with the Android Keystore ---
-    var userKey: String
-        get() {
-            p.getString("gkey_enc", null)?.let { return Vault.dec(it) ?: "" }
-            val legacy = p.getString("gkey", "") ?: ""
-            if (legacy.isNotEmpty()) { userKey = legacy; p.edit().remove("gkey").apply() }
-            return legacy
-        }
-        set(v) = putSecret("gkey_enc", v.trim()).also { p.edit().remove("gkey").apply() }
-    val geminiKey: String get() = userKey
-    var proxyUrl: String
-        get() = p.getString("proxy", null) ?: BuildConfig.PROXY_URL
-        set(v) = p.edit().putString("proxy", v.trim()).apply()
-    var proxyToken: String
-        get() = p.getString("ptok_enc", null)?.let { Vault.dec(it) } ?: ""
-        set(v) = putSecret("ptok_enc", v.trim())
-    val aiReady: Boolean get() = proxyUrl.startsWith("https://") || geminiKey.isNotBlank()
-    var geminiModel: String get() = p.getString("gmodel", "gemini-flash-latest")?.ifBlank { "gemini-flash-latest" } ?: "gemini-flash-latest"; set(v) = p.edit().putString("gmodel", v.trim()).apply()
+    // Online merchant research is opt-in. Provider keys stay in the Worker.
+    var researchEnabled: Boolean get() = p.getBoolean("research_enabled", false); set(v) = p.edit().putBoolean("research_enabled", v).apply()
+    var researchUrl: String
+        get() = p.getString("research_url", "") ?: ""
+        set(v) = p.edit().putString("research_url", v.trim()).apply()
+    var researchToken: String
+        get() = p.getString("research_token", null)?.let { Vault.dec(it) } ?: ""
+        set(v) = putSecret("research_token", v.trim())
+    val aiReady: Boolean get() = researchEnabled && researchUrl.startsWith("https://") && researchToken.isNotBlank()
+
+    fun clearLegacyAi() { p.edit().remove("gkey").remove("gkey_enc").remove("ptok_enc").remove("proxy").remove("gmodel").apply() }
 
     private fun putSecret(k: String, v: String) {
         try { p.edit().apply { if (v.isEmpty()) remove(k) else putString(k, Vault.enc(v)) }.apply() } catch (e: Exception) { android.util.Log.w("Prefs", "secret save failed", e) }

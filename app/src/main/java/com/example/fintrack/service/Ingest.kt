@@ -27,13 +27,13 @@ object Ingest {
         val generic = p.merchant.equals(label, true) || norm(p.merchant).length < 3
         val cat = if (p.type == "INCOME") Cat("Others", 1f)
         else if (generic) Cat("Others", 0f)
-        else HybridCategorizer(c, d).categorize(p.merchant, p.amount) ?: Cat("Others", 0f)
+        else HybridCategorizer(c, d).categorize(p.merchant, p.amount, allowOnline = !Regex("""\b(transfer(?:red)?|sent|recipient|duitnow|withdraw(?:al)?|reload|top[- ]?up)\b""", RegexOption.IGNORE_CASE).containsMatchIn("$title $text")) ?: Cat("Others", 0f)
         val pending = cat.conf < prefs.threshold
         val accs = d.accountsNow()
         val acc = accs.firstOrNull { it.name.contains(label, true) || label.contains(it.name, true) }?.id
             ?: accs.firstOrNull { it.id == prefs.defAccount }?.id ?: accs.firstOrNull()?.id ?: 1L
         val id = d.putTx(Tx(amount = p.amount, type = p.type, merchant = p.merchant, category = cat.name, accountId = acc,
-            ts = p.ts, source = "AUTO", app = label, pending = pending, conf = cat.conf, dedup = k, hash = h))
+            ts = p.ts, source = "AUTO", app = label, note = cat.evidence, pending = pending, conf = cat.conf, dedup = k, hash = h))
         val t = d.tx(id) ?: return
         if (pending) {
             if (!AppState.foreground) { if (Settings.canDrawOverlays(c)) Overlay.show(c, t) else Notifier.pick(c, t) }

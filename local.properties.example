@@ -1,6 +1,4 @@
 sdk.dir=/PATH/TO/Android/Sdk
-# Optional: your HTTPS proxy for AI (see docs/gemini-proxy-worker.js). Do NOT put API keys here.
-PROXY_URL=
 # Optional release signing (keep the keystore OUTSIDE the repo)
 #KEYSTORE_FILE=../fintrack-release.jks
 #KEYSTORE_PASSWORD=

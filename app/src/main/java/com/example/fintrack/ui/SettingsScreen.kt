@@ -43,15 +43,15 @@ fun SettingsScreen(vm: Vm) {
     var bioOn by remember { mutableStateOf(p.bioOn) }
     var thr by remember { mutableFloatStateOf(p.threshold) }
     var warn by remember { mutableFloatStateOf(p.warnPct.toFloat()) }
-    var key by remember { mutableStateOf(p.userKey) }
-    var model by remember { mutableStateOf(p.geminiModel) }
     var pinDlg by remember { mutableStateOf(false) }
     var accDlg by remember { mutableStateOf(false) }
     var restoreDlg by remember { mutableStateOf<android.net.Uri?>(null) }
     var bakDlg by remember { mutableStateOf(false) }
     var bakPass by remember { mutableStateOf("") }
-    var proxy by remember { mutableStateOf(p.proxyUrl) }
-    var ptok by remember { mutableStateOf(p.proxyToken) }
+    var proxy by remember { mutableStateOf(p.researchUrl) }
+    var ptok by remember { mutableStateOf(p.researchToken) }
+    var researchOn by remember { mutableStateOf(p.researchEnabled) }
+    var testing by remember { mutableStateOf(false) }
     var onlyFin by remember { mutableStateOf(p.onlyFinance) }
     var seen by remember { mutableStateOf(p.seen()) }
     var extra by remember { mutableStateOf(p.extraAllowed()) }
@@ -108,17 +108,27 @@ fun SettingsScreen(vm: Vm) {
         Text("Budget warning at ${warn.toInt()}%")
         Slider(warn, { warn = it }, valueRange = 50f..100f, onValueChangeFinished = { p.warnPct = warn.toInt() })
 
-        OutlinedButton(onClick = { scope.launch(Dispatchers.IO) { vm.dao.clearRules() }; toast("Learned categories cleared") }) { Text("Reset learned categories") }
+        OutlinedButton(onClick = { scope.launch(Dispatchers.IO) { vm.dao.clearRules(); com.example.fintrack.ai.MerchantResearch(ctx, p).clear() }; toast("Learned categories cleared") }) { Text("Reset learned categories") }
         HorizontalDivider()
-        Text("AI (optional, Gemini free tier)", style = MaterialTheme.typography.titleMedium)
-        Text("Only merchant name + amount (or OCR text if parsing fails) is sent. Local rules run first.", style = MaterialTheme.typography.bodySmall)
-        Text("Recommended: use your own proxy (docs/gemini-proxy-worker.js) so no API key lives in the app.", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(proxy, { proxy = it; p.proxyUrl = it }, Modifier.fillMaxWidth(), label = { Text("Proxy URL (https://...)") }, singleLine = true)
-        OutlinedTextField(ptok, { ptok = it; p.proxyToken = it }, Modifier.fillMaxWidth(), label = { Text("Proxy token") }, singleLine = true,
+        Text("Smart merchant research (Groq + Tavily)", style = MaterialTheme.typography.titleMedium)
+        Text("Optional online research for unfamiliar business names. Only sanitized business names are sent to your HTTPS Worker; no amounts, account numbers, receipts or full notifications. Personal or ambiguous recipients stay local for review.", style = MaterialTheme.typography.bodySmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Enable online merchant research", Modifier.weight(1f))
+            Switch(researchOn, { researchOn = it; p.researchEnabled = it })
+        }
+        OutlinedTextField(proxy, { proxy = it; p.researchUrl = it }, Modifier.fillMaxWidth(), label = { Text("Merchant research Worker URL (https://...)") }, singleLine = true)
+        OutlinedTextField(ptok, { ptok = it; p.researchToken = it }, Modifier.fillMaxWidth(), label = { Text("Worker access token") }, singleLine = true,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-        OutlinedTextField(key, { key = it; p.userKey = it }, Modifier.fillMaxWidth(), label = { Text("Direct API key (stored encrypted)") }, singleLine = true,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-        OutlinedTextField(model, { model = it; p.geminiModel = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
+        Text("Setup: docs/merchant-research-worker.js. Groq and Tavily API keys are stored on your Worker, not in this app.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(enabled = researchOn && proxy.startsWith("https://") && ptok.isNotBlank() && !testing, onClick = {
+            testing = true
+            scope.launch {
+                val result = com.example.fintrack.ai.MerchantResearch(ctx, p).lookup("PETRONAS DAGANGAN BERHAD")
+                testing = false
+                toast(if (result != null) "Research test: " + result.name else "No verified result; check Worker setup")
+            }
+        }) { Text(if (testing) "Testing..." else "Test online research") }
+        TextButton(onClick = { p.clearLegacyAi(); toast("Legacy Gemini settings removed") }) { Text("Remove old Gemini credentials") }
 
         HorizontalDivider()
         Text("Accounts", style = MaterialTheme.typography.titleMedium)

@@ -17,10 +17,8 @@ android {
         applicationId = "com.example.fintrack"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.3"
-        // Optional default proxy URL (not a secret). Never put API keys in BuildConfig: they end up in the APK.
-        buildConfigField("String", "PROXY_URL", "\"${lp.getProperty("PROXY_URL", "")}\"")
+        versionCode = 4
+        versionName = "1.4"
     }
     signingConfigs {
         lp.getProperty("KEYSTORE_FILE")?.let { f ->
