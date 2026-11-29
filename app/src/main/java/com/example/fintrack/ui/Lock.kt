@@ -35,6 +35,8 @@ fun showBio(a: FragmentActivity, onOk: () -> Unit) {
 fun LockScreen(a: FragmentActivity, prefs: Prefs, onUnlock: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
+    var remain by remember { mutableStateOf(prefs.lockedMs()) }
+    LaunchedEffect(Unit) { while (true) { remain = prefs.lockedMs(); kotlinx.coroutines.delay(1000) } }
     LaunchedEffect(Unit) { if (prefs.bioOn && canBio(a)) showBio(a, onUnlock) }
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text("FinTrack locked", style = MaterialTheme.typography.headlineSmall)
@@ -42,7 +44,8 @@ fun LockScreen(a: FragmentActivity, prefs: Prefs, onUnlock: () -> Unit) {
         OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(12); bad = false }, label = { Text("PIN") }, singleLine = true, isError = bad,
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
         Spacer(Modifier.height(12.dp))
-        Button(onClick = { if (prefs.checkPin(pin)) onUnlock() else { bad = true; pin = "" } }) { Text("Unlock") }
+        if (remain > 0) Text("Too many attempts. Try again in ${(remain + 999) / 1000}s", color = MaterialTheme.colorScheme.error)
+        Button(enabled = remain == 0L, onClick = { if (prefs.checkPin(pin)) onUnlock() else { bad = true; pin = ""; remain = prefs.lockedMs() } }) { Text("Unlock") }
         if (prefs.bioOn && canBio(a)) TextButton(onClick = { showBio(a, onUnlock) }) { Icon(Icons.Filled.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Use biometrics") }
     }
 }

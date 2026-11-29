@@ -17,11 +17,29 @@ android {
         applicationId = "com.example.fintrack"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.2"
-        buildConfigField("String", "GEMINI_API_KEY", "\"${lp.getProperty("GEMINI_API_KEY", "")}\"")
+        versionCode = 3
+        versionName = "1.3"
+        // Optional default proxy URL (not a secret). Never put API keys in BuildConfig: they end up in the APK.
+        buildConfigField("String", "PROXY_URL", "\"${lp.getProperty("PROXY_URL", "")}\"")
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    signingConfigs {
+        lp.getProperty("KEYSTORE_FILE")?.let { f ->
+            create("release") {
+                storeFile = rootProject.file(f)
+                storePassword = lp.getProperty("KEYSTORE_PASSWORD")
+                keyAlias = lp.getProperty("KEY_ALIAS")
+                keyPassword = lp.getProperty("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -50,6 +68,8 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
+    implementation("net.zetetic:sqlcipher-android:4.6.1@aar")
+    implementation("androidx.sqlite:sqlite-ktx:2.4.0")
     kapt("androidx.room:room-compiler:2.6.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")

@@ -28,7 +28,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-object AppState { @Volatile var foreground = false }
+object AppState {
+    @Volatile var foreground = false
+    @Volatile var unlocked = false
+    @Volatile var stoppedAt = 0L
+}
 
 /** Category picker drawn over any app. Needs "Display over other apps" permission. */
 object Overlay {

@@ -101,7 +101,7 @@ fun BarChart(values: List<Double>, labels: List<String>, modifier: Modifier = Mo
 @Composable
 fun FormDialog(
     title: String, labels: List<String>, numeric: Set<Int> = emptySet(), initial: List<String> = emptyList(),
-    onOk: (List<String>) -> Unit, onDismiss: () -> Unit, extra: @Composable () -> Unit = {}
+    onOk: (List<String>) -> Unit, onDismiss: () -> Unit, secret: Set<Int> = emptySet(), extra: @Composable () -> Unit = {}
 ) {
     val vals = remember { mutableStateListOf(*labels.indices.map { initial.getOrElse(it) { "" } }.toTypedArray()) }
     AlertDialog(
@@ -112,7 +112,8 @@ fun FormDialog(
                 labels.forEachIndexed { i, l ->
                     OutlinedTextField(
                         value = vals[i], onValueChange = { vals[i] = it }, label = { Text(l) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = if (i in numeric) KeyboardType.Decimal else KeyboardType.Text)
+                        visualTransformation = if (i in secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                        keyboardOptions = KeyboardOptions(keyboardType = when { i in secret && i in numeric -> KeyboardType.NumberPassword; i in secret -> KeyboardType.Password; i in numeric -> KeyboardType.Decimal; else -> KeyboardType.Text })
                     )
                 }
                 extra()

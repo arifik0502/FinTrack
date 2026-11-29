@@ -16,12 +16,14 @@ object Ingest {
     suspend fun fromNotification(c: Context, pkg: String, label: String, title: String, text: String, ts: Long) {
         if (pkg == c.packageName) return
         val p = Parsers.parse(label, title, text, ts) ?: return
+        val prefs = Prefs(c)
+        if (!prefs.isAllowed(pkg)) { prefs.noteSeen(pkg, label); return }
         val d = AppDb.get(c).dao()
         val h = sha(pkg + title + text).take(24)
         if (d.hashDup(h, ts - 86_400_000L) > 0) return
         val k = "${p.type}|${p.amount}"
-        if (d.amtDup(k, p.ts - 120_000, p.ts + 120_000) > 0) return
-        val prefs = Prefs(c)
+        // Same amount within 2 min is a duplicate only if reported by a different app, or for the same merchant.
+        if (d.amtMatches(k, p.ts - 120_000, p.ts + 120_000).any { it.app != label || norm(it.merchant) == norm(p.merchant) }) return
         val generic = p.merchant.equals(label, true) || norm(p.merchant).length < 3
         val cat = if (p.type == "INCOME") Cat("Others", 1f)
         else if (generic) Cat("Others", 0f)

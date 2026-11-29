@@ -1,0 +1,5 @@
+-keepattributes Signature,*Annotation*
+-keep class com.example.fintrack.data.** { *; }
+-keep class com.example.fintrack.export.Backup { *; }
+-keep class net.zetetic.database.** { *; }
+-dontwarn net.zetetic.database.**

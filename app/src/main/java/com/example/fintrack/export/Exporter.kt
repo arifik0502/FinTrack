@@ -9,6 +9,13 @@ import com.example.fintrack.data.*
 import com.example.fintrack.util.f2
 import com.example.fintrack.util.fmtDate
 import com.google.gson.Gson
+import androidx.room.withTransaction
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.zip.ZipEntry
@@ -92,26 +99,51 @@ object Exporter {
         doc.close()
     }
 
-    suspend fun backup(c: Context, u: Uri) = withContext(Dispatchers.IO) {
+    private val MAGIC = "FTB1".toByteArray()
+    private fun aesKey(pass: String, salt: ByteArray) = SecretKeySpec(
+        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(pass.toCharArray(), salt, 150_000, 256)).encoded, "AES")
+
+    /** Password-encrypted backup: "FTB1" + salt(16) + iv(12) + AES-256-GCM ciphertext. */
+    suspend fun backup(c: Context, u: Uri, pass: String) = withContext(Dispatchers.IO) {
+        require(pass.length >= 6) { "password too short" }
         val d = AppDb.get(c).dao()
         val json = Gson().toJson(Backup(1, d.txsNow(), d.accountsNow(), d.budgetsNow(), d.goalsNow(), d.recsNow(), d.rulesNow()))
-        c.contentResolver.openOutputStream(u)?.use { it.write(json.toByteArray()) }
+        val rnd = SecureRandom()
+        val salt = ByteArray(16).also { rnd.nextBytes(it) }
+        val iv = ByteArray(12).also { rnd.nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, aesKey(pass, salt), GCMParameterSpec(128, iv)) }
+        val out = MAGIC + salt + iv + cipher.doFinal(json.toByteArray())
+        (c.contentResolver.openOutputStream(u, "wt") ?: throw java.io.IOException("cannot open output")).use { it.write(out) }
     }
 
-    suspend fun restore(c: Context, u: Uri): Boolean = withContext(Dispatchers.IO) {
+    /** Returns null on success, otherwise an error message. Data is only replaced after the file is fully validated. */
+    suspend fun restore(c: Context, u: Uri, pass: String): String? = withContext(Dispatchers.IO) {
         try {
-            val s = c.contentResolver.openInputStream(u)?.bufferedReader()?.readText() ?: return@withContext false
-            val b = Gson().fromJson(s, Backup::class.java) ?: return@withContext false
+            val raw = c.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: return@withContext "Cannot read file"
+            if (raw.size > 50_000_000) return@withContext "File too large"
+            val text = if (raw.size > 28 && raw.copyOfRange(0, 4).contentEquals(MAGIC)) {
+                if (pass.isEmpty()) return@withContext "Password required"
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                    init(Cipher.DECRYPT_MODE, aesKey(pass, raw.copyOfRange(4, 20)), GCMParameterSpec(128, raw, 20, 12))
+                }
+                try { String(cipher.doFinal(raw, 32, raw.size - 32)) } catch (e: javax.crypto.AEADBadTagException) { return@withContext "Wrong password or corrupt file" }
+            } else String(raw)
+            val o = com.google.gson.JsonParser.parseString(text).asJsonObject
+            if (o.get("v")?.asInt != 1) return@withContext "Unsupported backup version"
+            for (k in listOf("tx", "accounts", "budgets", "goals", "recs", "rules")) if (o.get(k)?.isJsonArray != true) return@withContext "Invalid backup (missing $k)"
+            val b = Gson().fromJson(o, Backup::class.java)
             val db = AppDb.get(c)
-            db.clearAllTables()
             val d = db.dao()
-            b.accounts.forEach { d.putAcc(it) }
-            b.tx.forEach { d.putTx(it) }
-            b.budgets.forEach { d.putBudget(it) }
-            b.goals.forEach { d.putGoal(it) }
-            b.recs.forEach { d.putRec(it) }
-            b.rules.forEach { d.putRule(it) }
-            true
-        } catch (e: Exception) { false }
+            db.withTransaction {
+                d.clearTx(); d.clearAccounts(); d.clearBudgets(); d.clearGoals(); d.clearRecs(); d.clearRules()
+                b.accounts.forEach { d.putAcc(it) }
+                b.tx.forEach { d.putTx(it) }
+                b.budgets.forEach { d.putBudget(it) }
+                b.goals.forEach { d.putGoal(it) }
+                b.recs.forEach { d.putRec(it) }
+                b.rules.forEach { d.putRule(it) }
+            }
+            null
+        } catch (e: Exception) { android.util.Log.w("Exporter", "restore failed", e); "Restore failed (data unchanged)" }
     }
 }

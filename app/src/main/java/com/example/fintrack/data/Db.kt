@@ -2,7 +2,12 @@ package com.example.fintrack.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.fintrack.util.Vault
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -17,6 +22,12 @@ interface AppDao {
     @Query("SELECT COALESCE(SUM(amount),0) FROM tx WHERE type='EXPENSE' AND ts BETWEEN :a AND :b AND (:cat='ALL' OR category=:cat)")
     suspend fun spent(a: Long, b: Long, cat: String): Double
     @Query("DELETE FROM rules") suspend fun clearRules()
+    @Query("SELECT * FROM tx WHERE dedup=:k AND ts BETWEEN :a AND :b") suspend fun amtMatches(k: String, a: Long, b: Long): List<Tx>
+    @Query("DELETE FROM tx") suspend fun clearTx()
+    @Query("DELETE FROM accounts") suspend fun clearAccounts()
+    @Query("DELETE FROM budgets") suspend fun clearBudgets()
+    @Query("DELETE FROM goals") suspend fun clearGoals()
+    @Query("DELETE FROM recurring") suspend fun clearRecs()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAcc(a: Account): Long
     @Delete suspend fun delAcc(a: Account)
@@ -52,13 +63,51 @@ abstract class AppDb : RoomDatabase() {
 
     companion object {
         @Volatile private var inst: AppDb? = null
-        fun get(c: Context): AppDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "fintrack.db")
-                .addCallback(object : Callback() {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        db.execSQL("INSERT INTO accounts(name,kind,initial) VALUES ('Cash','CASH',0),('Bank','BANK',0),('E-Wallet','EWALLET',0)")
-                    }
-                }).build().also { inst = it }
+        private const val SECURE = "fintrack_secure.db"
+        private const val LEGACY = "fintrack.db"
+
+        fun get(c: Context): AppDb = inst ?: synchronized(this) { inst ?: open(c.applicationContext).also { inst = it } }
+
+        private fun builder(app: Context, name: String, pass: String?): Builder<AppDb> {
+            val b = Room.databaseBuilder(app, AppDb::class.java, name).addCallback(object : Callback() {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("INSERT INTO accounts(name,kind,initial) VALUES ('Cash','CASH',0),('Bank','BANK',0),('E-Wallet','EWALLET',0)")
+                }
+            })
+            if (pass != null) b.openHelperFactory(SupportOpenHelperFactory(pass.toByteArray()))
+            return b
         }
+
+        /** Opens the SQLCipher-encrypted DB; copies data from the old plaintext DB once, then deletes it. */
+        private fun open(app: Context): AppDb {
+            System.loadLibrary("sqlcipher")
+            val secure = builder(app, SECURE, Vault.dbPassphrase(app)).build()
+            if (!app.getDatabasePath(LEGACY).exists()) return secure
+            return if (migrate(app, secure)) secure else {
+                android.util.Log.w("AppDb", "encryption migration failed; using legacy DB until next launch")
+                secure.close()
+                builder(app, LEGACY, null).build()
+            }
+        }
+
+        private fun migrate(app: Context, secure: AppDb): Boolean = try {
+            runBlocking(Dispatchers.IO) {
+                val old = builder(app, LEGACY, null).build()
+                try {
+                    val o = old.dao(); val n = secure.dao()
+                    val tx = o.txsNow(); val acc = o.accountsNow(); val bud = o.budgetsNow()
+                    val goals = o.goalsNow(); val recs = o.recsNow(); val rules = o.rulesNow()
+                    secure.withTransaction {
+                        n.clearTx(); n.clearAccounts(); n.clearBudgets(); n.clearGoals(); n.clearRecs(); n.clearRules()
+                        acc.forEach { n.putAcc(it) }; tx.forEach { n.putTx(it) }; bud.forEach { n.putBudget(it) }
+                        goals.forEach { n.putGoal(it) }; recs.forEach { n.putRec(it) }; rules.forEach { n.putRule(it) }
+                    }
+                    val ok = n.txsNow().size == tx.size && n.accountsNow().size == acc.size
+                    old.close()
+                    if (ok) app.deleteDatabase(LEGACY)
+                    ok
+                } finally { if (old.isOpen) old.close() }
+            }
+        } catch (e: Exception) { android.util.Log.w("AppDb", "migrate failed", e); false }
     }
 }

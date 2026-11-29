@@ -31,8 +31,11 @@ object Notifier {
             c, id, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val pub = NotificationCompat.Builder(c, CH).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("FinTrack").setContentText("New activity").build()
         val n = NotificationCompat.Builder(c, CH).setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
+            .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(pub).build()
         NotificationManagerCompat.from(c).notify(id, n)
     }
 

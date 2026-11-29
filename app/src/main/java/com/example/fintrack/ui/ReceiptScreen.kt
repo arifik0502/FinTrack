@@ -58,9 +58,8 @@ fun ReceiptScreen(vm: Vm, nav: NavController, auto: Boolean) {
         scope.launch {
             val text = withContext(Dispatchers.IO) { Ocr.read(ctx, uri) }
             var r = ReceiptParser.parse(text)
-            val key = vm.prefs.geminiKey
-            if (key.isNotBlank() && text.isNotBlank() && (r.total <= 0 || r.merchant.isBlank()))
-                ReceiptParser.ai(GeminiClient(key, vm.prefs.geminiModel), text)?.let { r = it }
+            if (vm.prefs.aiReady && text.isNotBlank() && (r.total <= 0 || r.merchant.isBlank()))
+                ReceiptParser.ai(GeminiClient.from(vm.prefs), text)?.let { r = it }
             val c = HybridCategorizer(ctx, vm.dao).categorize(r.merchant, r.total)
             merchant = r.merchant; amount = if (r.total > 0) f2(r.total) else ""; ts = r.ts; items = r.items
             note = listOfNotNull(r.pay.takeIf { it.isNotBlank() }?.let { "Paid: $it" }, r.tax.takeIf { it > 0 }?.let { "Tax/charges: ${f2(it)}" }).joinToString(" • ")

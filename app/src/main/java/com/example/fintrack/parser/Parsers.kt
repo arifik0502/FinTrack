@@ -25,7 +25,7 @@ object GenericParser : NotifParser {
     private val amt = Regex("""(?i)(?:RM|MYR)\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""")
     private val deny = Regex("""(?i)\b(otp|tac|one[- ]time|promo|voucher|win|discount|coupon|get rm|earn rm|limited time|apply now|loan|offer|reminder)\b|% ?off""")
     private val allow = Regex("""(?i)\b(paid|payment|purchase|spent|debit(?:ed)?|credit(?:ed)?|transfer(?:red)?|sent|received|top[- ]?up|reload|withdraw(?:al)?|transaction|txn|successful|refund|duitnow|dibayar|bayaran|pembayaran|diterima)\b""")
-    private val income = Regex("""(?i)\b(received|credited|refund|salary|money in|diterima)\b""")
+    private val income = Regex("""(?i)\b(received|credited|refund|salary|money in|diterima)\b|\btransfer(?:red)?\s+from\b|\b(?:sent|paid)\s+you\b""")
     private val merchantRe = Regex(
         """(?i)\b(?:paid to|payment to|payment at|purchase at|spent at|transfer(?:red)? to|sent to|to|at|from|@)\s+([A-Za-z0-9][A-Za-z0-9&'.\-/ ]{1,40}?)(?=\s+(?:on|for|via|using|with|has|was|is|at|ref|reference|\d)|\s*[.,;(]|\s*(?:RM|MYR)|$)"""
     )

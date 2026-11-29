@@ -41,18 +41,24 @@ class LocalCategorizer(private val d: AppDao) : Categorizer {
         "Transport" to listOf("grab", "petronas", "shell", "petron", "caltex", "bhp", "touch n go", "toll", "rapidkl", "mrt", "lrt", "ktm", "parking", "mybas", "maxim", "indrive", "airasia", "ktmb", "taxi")
     )
 
+    private val whole = setOf("digi", "steam", "shell", "giant", "lotus", "popular", "caring", "grab", "zus", "viu", "hbo", "mrt", "lrt", "ktm", "toll", "taxi", "sewa", "bhp", "gsc", "tgv", "tnb")
+
     override suspend fun categorize(merchant: String, amount: Double): Cat? {
         val n = norm(merchant)
         if (n.isBlank()) return null
         d.rulesNow().firstOrNull { it.merchant == n || (it.merchant.length >= 5 && Regex("\\b" + Regex.escape(it.merchant) + "\\b").containsMatchIn(n)) }
             ?.let { return Cat(it.category, 0.97f) }
-        for ((c, words) in kw) if (words.any { w -> Regex("\\b" + Regex.escape(w)).containsMatchIn(n) }) return Cat(c, 0.92f)
+        for ((c, words) in kw) if (words.any { w -> Regex("\\b" + Regex.escape(w) + (if (w in whole) "\\b" else "")).containsMatchIn(n) }) return Cat(c, 0.92f)
         return null
     }
 }
 
-class GeminiClient(private val key: String, private val model: String) {
-    companion object { const val FALLBACK = "gemini-flash-latest" }
+class GeminiClient(private val key: String, private val model: String, private val proxy: String = "", private val token: String = "") {
+    companion object {
+        const val FALLBACK = "gemini-flash-latest"
+        fun from(p: Prefs) = GeminiClient(p.geminiKey, p.geminiModel, p.proxyUrl, p.proxyToken)
+    }
+    private val useProxy get() = proxy.startsWith("https://")
 
     suspend fun ask(prompt: String): String? {
         val m = model.trim().ifBlank { FALLBACK }
@@ -61,10 +67,12 @@ class GeminiClient(private val key: String, private val model: String) {
 
     private suspend fun call(model: String, prompt: String): String? = withContext(Dispatchers.IO) {
         try {
-            val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection
+            val url = if (useProxy) "${proxy.trimEnd('/')}?model=${java.net.URLEncoder.encode(model, "UTF-8")}"
+            else "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            val c = URL(url).openConnection() as HttpURLConnection
             c.requestMethod = "POST"; c.connectTimeout = 8000; c.readTimeout = 20000; c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("x-goog-api-key", key)
+            if (useProxy) c.setRequestProperty("x-app-token", token) else c.setRequestProperty("x-goog-api-key", key)
             val body = JSONObject()
                 .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
                 .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0))
@@ -100,8 +108,8 @@ class HybridCategorizer(ctx: Context, d: AppDao) : Categorizer {
     override suspend fun categorize(merchant: String, amount: Double): Cat? {
         val l = local.categorize(merchant, amount)
         if (l != null && l.conf >= 0.85f) return l
-        val ai = if (prefs.geminiKey.isNotBlank() && merchant.isNotBlank())
-            GeminiCategorizer(GeminiClient(prefs.geminiKey, prefs.geminiModel)).categorize(merchant, amount) else null
+        val ai = if (prefs.aiReady && merchant.isNotBlank())
+            GeminiCategorizer(GeminiClient.from(prefs)).categorize(merchant, amount) else null
         return ai ?: l ?: Cat("Others", 0f)
     }
 }
