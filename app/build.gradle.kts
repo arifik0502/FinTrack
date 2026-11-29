@@ -17,8 +17,8 @@ android {
         applicationId = "com.example.fintrack"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.2"
         buildConfigField("String", "GEMINI_API_KEY", "\"${lp.getProperty("GEMINI_API_KEY", "")}\"")
     }
     buildTypes { release { isMinifyEnabled = false } }
